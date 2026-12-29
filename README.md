@@ -89,6 +89,7 @@ staging, and production by setting `SERVER_HOST` in the deployment environment.
 | `KEYCLOAK_ADMIN_PASSWORD` | Yes | `password` | Admin password for kcadm authentication |
 | `KC_HTTP_RELATIVE_PATH` | Yes | *(none)* | Keycloak's HTTP relative path (e.g. `/keycloak`) |
 | `SERVER_HOST` | No | *(none)* | Public hostname; when set, client URIs and the realm frontend URL are updated to match |
+| `PUBLIC_SCHEME` | No | `http` | `http` or `https`: the scheme browsers use. Set to `https` behind a TLS-terminating proxy. When set explicitly, also sets `sslRequired` on the `master` and `webprotege` realms: `external` for `https`, `none` for `http` |
 
 ## Roles
 
