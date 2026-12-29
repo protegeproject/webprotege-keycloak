@@ -11,7 +11,7 @@ RUN mvn dependency:go-offline -B
 COPY spi/src ./src
 RUN mvn package -B -DskipTests
 
-FROM keycloak/keycloak:26.1
+FROM keycloak/keycloak:26.8.4
 COPY --from=tools /usr/local/bin/jq /usr/bin/jq
 COPY ./webprotege /opt/keycloak/themes/webprotege
 COPY --from=spi-builder /build/target/webprotege-credential-check-authenticator-*.jar /opt/keycloak/providers/
@@ -26,6 +26,11 @@ COPY --chmod=755 ./entrypoint.sh /opt/keycloak/bin/entrypoint.sh
 # are runtime options — override at `docker run` time if needed.
 ENV KC_HTTP_ENABLED=true \
     KC_HOSTNAME_STRICT=false
+
+# Keycloak 26.2 changed the default credentials of the embedded H2 database.
+# Keep the earlier ones, or existing data volumes can no longer be opened.
+ENV KC_DB_USERNAME=sa \
+    KC_DB_PASSWORD=password
 
 RUN /opt/keycloak/bin/kc.sh build
 
