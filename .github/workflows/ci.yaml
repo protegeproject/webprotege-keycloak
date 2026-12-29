@@ -14,3 +14,5 @@ jobs:
         run: docker build -t protegeproject/webprotege-keycloak:test .
       - name: Run entrypoint integration test
         run: ./test-entrypoint.sh
+      - name: Run login integration test
+        run: ./test-login.py

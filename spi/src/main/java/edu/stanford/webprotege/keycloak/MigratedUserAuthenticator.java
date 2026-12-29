@@ -19,6 +19,11 @@ import java.util.concurrent.TimeUnit;
 
 public class MigratedUserAuthenticator extends UsernamePasswordForm {
 
+    /**
+     * Set to "true" by webprotege-user-migration-tool on every account that it creates.
+     */
+    static final String MIGRATED_ATTRIBUTE_NAME = "mongo_migrated";
+
     @Override
     public void action(AuthenticationFlowContext context) {
         MultivaluedMap<String, String> formData = context.getHttpRequest().getDecodedFormParameters();
@@ -42,12 +47,16 @@ public class MigratedUserAuthenticator extends UsernamePasswordForm {
                 .findAny()
                 .isPresent();
 
-        if (!hasPassword) {
+        // A missing password is not enough: people who have just signed up do not have one either until they
+        // follow the link in their verification email.
+        boolean migrated = "true".equals(user.getFirstAttribute(MIGRATED_ATTRIBUTE_NAME));
+
+        if (migrated && !hasPassword) {
             sendPasswordResetEmail(context, user);
             return;
         }
 
-        // User has a password — delegate to built-in validation
+        // Delegate to built-in validation
         super.action(context);
     }
 

@@ -4,7 +4,7 @@ Keycloak configuration for WebProtege. This repository contains:
 
 - **Realm configuration** (`webprotege.json`) for the `webprotege` realm
 - **Custom login theme** (`webprotege/`) matching WebProtege branding
-- **Migrated user authenticator plugin** (`spi/`) that detects users migrated from legacy WebProtege who don't have a password yet and sends them a password reset email on their first login
+- **Migrated user authenticator plugin** (`spi/`) that detects users migrated from legacy WebProtege who don't have a password yet and sends them a password reset email on their first login. Migrated users are recognized by the attribute `mongo_migrated`, which `webprotege-user-migration-tool` sets; without it a user has to use "Forgot password"
 
 ## Prerequisites
 
@@ -113,6 +113,18 @@ Automating the initial admin assignment on fresh installs is tracked in
 ## Deployment
 
 For full deployment instructions, see the [webprotege-deploy README](../webprotege-deploy/README.md).
+
+## Upgrading Keycloak
+
+Change the version in both `Dockerfile` and `spi/pom.xml`, then build the image and run both tests:
+
+```bash
+docker build -t protegeproject/webprotege-keycloak:test .
+./test-entrypoint.sh
+./test-login.py
+```
+
+Upgrading a data volume cannot be undone, so back up the volume first.
 
 ## SMTP Configuration
 
