@@ -560,6 +560,65 @@ assert_contains \
   "$(echo "$DEFAULT_ROLE_ASSOCIATIONS_2" | jq -r '.[].name')"
 
 # ===========================================================================
+# TEST PHASE 3: Switch the same realm to https
+# ===========================================================================
+
+echo ""
+echo "=== Phase 3: PUBLIC_SCHEME=https ==="
+
+assert_eq \
+  "master realm sslRequired is unchanged when PUBLIC_SCHEME is unset" \
+  "external" \
+  "$(kcadm get realms/master | jq -r '.sslRequired')"
+
+docker rm -f "$CONTAINER_NAME" >/dev/null
+docker run -d \
+  --name "$CONTAINER_NAME" \
+  -v "${VOLUME_NAME}:/opt/keycloak/data" \
+  -e KEYCLOAK_ADMIN="$KC_ADMIN" \
+  -e KEYCLOAK_ADMIN_PASSWORD="$KC_ADMIN_PW" \
+  -e KC_HTTP_RELATIVE_PATH="$KC_RELATIVE_PATH" \
+  -e SERVER_HOST="$TEST_HOST" \
+  -e PUBLIC_SCHEME=https \
+  "$IMAGE" \
+  start >/dev/null
+
+echo "Waiting for entrypoint to complete..."
+if ! wait_for_entrypoint; then
+  exit 1
+fi
+
+CLIENT_JSON_3=$(kcadm get "clients/$CLIENT_ID" \
+  -r webprotege --fields baseUrl,redirectUris,webOrigins)
+
+assert_eq \
+  "Client baseUrl uses https" \
+  "https://${TEST_HOST}" \
+  "$(echo "$CLIENT_JSON_3" | jq -r '.baseUrl')"
+
+assert_eq \
+  "No http redirectUris or webOrigins remain" \
+  "0" \
+  "$(echo "$CLIENT_JSON_3" | jq '[.redirectUris[], .webOrigins[] | select(startswith("http://"))] | length')"
+
+REALM_JSON_3=$(kcadm get realms/webprotege)
+
+assert_eq \
+  "Realm frontendUrl uses https" \
+  "https://${TEST_HOST}/keycloak" \
+  "$(echo "$REALM_JSON_3" | jq -r '.attributes.frontendUrl')"
+
+assert_eq \
+  "webprotege realm sslRequired is external for https" \
+  "external" \
+  "$(echo "$REALM_JSON_3" | jq -r '.sslRequired')"
+
+assert_eq \
+  "master realm sslRequired is external for https" \
+  "external" \
+  "$(kcadm get realms/master | jq -r '.sslRequired')"
+
+# ===========================================================================
 # Results
 # ===========================================================================
 

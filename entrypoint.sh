@@ -61,7 +61,8 @@
 #      explicit kcadm import for full control over the process.)
 #   4. It checks and, if necessary, fixes the username protocol mapper.
 #   5. If SERVER_HOST is set, it updates client URIs and the realm frontend
-#      URL to match.
+#      URL to match, using PUBLIC_SCHEME.  If PUBLIC_SCHEME is set, it also
+#      sets each realm's sslRequired.
 #   6. It checks and, if necessary, creates the 'ProjectCreator' client role
 #      and associates it with 'default-roles-webprotege'.
 #   7. Control is handed back to the Keycloak process, which remains the
@@ -97,6 +98,12 @@
 #                 match.  When omitted, URI patching is skipped and the
 #                 realm retains whatever values it was imported with.
 #
+#   PUBLIC_SCHEME — 'http' (default) or 'https'.  The scheme browsers use to
+#                 reach this deployment.  Set to 'https' behind a proxy that
+#                 terminates TLS, so that the client URIs, the realm frontend
+#                 URL and the token issuer match the public URL.  When set
+#                 explicitly, it also decides each realm's 'sslRequired'.
+#
 # DEPENDENCIES
 # ------------
 #   jq — Installed in the Docker image via a multi-stage build that
@@ -113,6 +120,16 @@ KC_RELATIVE_PATH="${KC_HTTP_RELATIVE_PATH:-}"
 KC_SERVER="http://localhost:8080${KC_RELATIVE_PATH}"
 KC_ADMIN="${KEYCLOAK_ADMIN:-admin}"
 KC_ADMIN_PW="${KEYCLOAK_ADMIN_PASSWORD:-password}"
+PUBLIC_SCHEME_IS_SET="${PUBLIC_SCHEME:+yes}"
+PUBLIC_SCHEME="${PUBLIC_SCHEME:-http}"
+
+case "$PUBLIC_SCHEME" in
+  http|https) ;;
+  *)
+    echo "[entrypoint] ERROR: PUBLIC_SCHEME must be 'http' or 'https', not '${PUBLIC_SCHEME}'."
+    exit 1
+    ;;
+esac
 
 # If no command is provided, default to 'start' — Keycloak's production
 # mode.  It uses the pre-augmented build produced by 'kc.sh build' in the
@@ -310,7 +327,8 @@ update_client_uris() {
     return
   fi
 
-  local client_id
+  local client_id public_base
+  public_base="${PUBLIC_SCHEME}://${SERVER_HOST}"
 
   # Find the internal ID of the 'webprotege' client
   client_id=$($KCADM get clients -r webprotege --fields id,clientId \
@@ -322,21 +340,47 @@ update_client_uris() {
   fi
 
   # Update the client's base URL, redirect URI whitelist, and allowed web origins
-  echo "[entrypoint] Updating webprotege client URIs for SERVER_HOST=${SERVER_HOST}..."
+  echo "[entrypoint] Updating webprotege client URIs for ${public_base}..."
 
   $KCADM update "clients/$client_id" -r webprotege \
-    -s "baseUrl=http://${SERVER_HOST}" \
-    -s "redirectUris=[\"http://${SERVER_HOST}/*\",\"http://${SERVER_HOST}/webprotege/*\"]" \
-    -s "webOrigins=[\"http://${SERVER_HOST}/webprotege\"]"
+    -s "baseUrl=${public_base}" \
+    -s "redirectUris=[\"${public_base}/*\",\"${public_base}/webprotege/*\"]" \
+    -s "webOrigins=[\"${public_base}/webprotege\"]"
 
   # Update the realm-level frontend URL.  This controls URLs that Keycloak
   # generates in emails, account console links, and the OpenID Connect
   # discovery document.
   echo "[entrypoint] Updating realm frontend URL..."
   $KCADM update realms/webprotege \
-    -s "attributes.frontendUrl=http://${SERVER_HOST}/keycloak"
+    -s "attributes.frontendUrl=${public_base}/keycloak"
 
-  echo "[entrypoint] Client URIs and frontend URL updated for ${SERVER_HOST}."
+  echo "[entrypoint] Client URIs and frontend URL updated for ${public_base}."
+}
+
+# ---------------------------------------------------------------------------
+# update_ssl_required
+#
+# Sets 'sslRequired' on the master and webprotege realms to suit PUBLIC_SCHEME:
+#
+#   https -> external: plain HTTP is refused except from private addresses, so
+#            services can still call Keycloak over the container network.
+#   http  -> NONE: otherwise the admin console answers "HTTPS required" to
+#            browsers that do not appear to come from a private address.
+#   unset -> unchanged, so that upgrading the image never relaxes a realm.
+# ---------------------------------------------------------------------------
+update_ssl_required() {
+  if [ -z "$PUBLIC_SCHEME_IS_SET" ]; then
+    echo "[entrypoint] PUBLIC_SCHEME not set. Leaving sslRequired unchanged."
+    return
+  fi
+
+  local ssl_required=NONE
+  if [ "$PUBLIC_SCHEME" = "https" ]; then
+    ssl_required=EXTERNAL
+  fi
+  echo "[entrypoint] Setting sslRequired=${ssl_required} for PUBLIC_SCHEME=${PUBLIC_SCHEME}..."
+  $KCADM update realms/master -s "sslRequired=${ssl_required}"
+  $KCADM update realms/webprotege -s "sslRequired=${ssl_required}"
 }
 
 # ---------------------------------------------------------------------------
@@ -433,6 +477,7 @@ ensure_project_creator_default_role() {
 # ---------------------------------------------------------------------------
 fix_username_mapper
 update_client_uris
+update_ssl_required
 ensure_project_creator_default_role
 
 echo "[entrypoint] Realm configuration complete."
